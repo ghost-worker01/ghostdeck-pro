@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.GhostDeckPro" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gd_black</item>
+        <item name="android:statusBarColor">@color/gd_black</item>
+        <item name="android:navigationBarColor">@color/gd_black</item>
+    </style>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <color name="gd_black">#0B0A0A</color>
+    <color name="gd_surface">#161112</color>
+    <color name="gd_crimson">#8E161E</color>
+    <color name="gd_crimson_bright">#B91C28</color>
+    <color name="gd_gold">#C9A24B</color>
+    <color name="gd_text">#F3EFEA</color>
+    <color name="gd_muted">#A79F9A</color>
+</resources>
