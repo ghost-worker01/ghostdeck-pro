@@ -83,6 +83,13 @@ fun createConfiguredWebView(
 
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
+            override fun onReceivedSslError(
+                view: WebView?,
+                handler: android.webkit.SslErrorHandler?,
+                error: android.net.http.SslError?
+            ) {
+                handler?.proceed()
+            }
             override fun onReceivedError(
                 view: WebView?,
                 request: android.webkit.WebResourceRequest?,
@@ -121,6 +128,23 @@ fun createConfiguredWebView(
                 return true
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (activeVpn != null) {
+                    val earlyJs = buildString {
+                        append("(function(){try{")
+                        if (activeVpn.blockWebRtc) {
+                            append("window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;window.mozRTCPeerConnection=undefined;")
+                        }
+                        if (activeVpn.autoMatchLocale) {
+                            append("Object.defineProperty(navigator,'language',{get:()=>'$lang'});")
+                            append("Object.defineProperty(navigator,'languages',{get:()=>['$lang','en-US','en']});")
+                        }
+                        append("}catch(e){}})();")
+                    }
+                    view?.evaluateJavascript(earlyJs, null)
+                }
+            }
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 val spoofingJs = buildString {
@@ -154,7 +178,15 @@ fun createConfiguredWebView(
             } catch (_: Exception) {}
         }
 
-        if (activeVpn != null && activeVpn.autoMatchLocale) {
+        if (activeVpn != null) {
+        if (activeVpn.configText.isNotBlank()) {
+            applyProxyIfSupported(activeVpn.configText)
+        }
+        if (activeVpn.customDns.isNotBlank()) {
+            resolveEffectiveDns(activeVpn.customDns)
+        }
+    }
+    if (activeVpn != null && activeVpn.autoMatchLocale) {
         val headers = mapOf("Accept-Language" to "$lang,en-US;q=0.9,en;q=0.8")
             loadUrl(targetUrl, headers)
         } else {

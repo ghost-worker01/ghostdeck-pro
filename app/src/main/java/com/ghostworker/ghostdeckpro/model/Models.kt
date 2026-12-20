@@ -55,7 +55,8 @@ data class AccountSlot(
     val label: String,
     val userAgent: String,
     val avatarUri: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val statusTag: String = "AKTIF"
 )
 
 data class PlatformItem(

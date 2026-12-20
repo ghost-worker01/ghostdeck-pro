@@ -107,4 +107,9 @@ class SlotRepository(private val context: Context) {
         if (dir.isFile) return dir.length()
         return dir.listFiles()?.sumOf { dirSize(it) } ?: 0L
     }
+
+    fun exportJson(state: AppStateData): String = gson.toJson(state)
+
+    fun importJson(raw: String): AppStateData? =
+        runCatching { gson.fromJson(raw, AppStateData::class.java) }.getOrNull()
 }

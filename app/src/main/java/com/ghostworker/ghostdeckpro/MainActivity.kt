@@ -1,4 +1,8 @@
 package com.ghostworker.ghostdeckpro
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 
@@ -114,7 +118,12 @@ fun GhostDeckProApp(repo: SlotRepository) {
                             .border(1.5.dp, GdGold, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("G", color = GdGold, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                        Image(
+                    painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                    contentDescription = "GhostDeck Pro Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -218,6 +227,13 @@ fun GhostDeckProApp(repo: SlotRepository) {
             when (selectedTab) {
                 0 -> {
                     val filtered = DefaultPlatforms.list.filter {
+                        val slotCount = state.slots.count { s -> s.platformId == it.id }
+                        val matchFilter = when (homeFilter) {
+                            "TERISI" -> slotCount > 0
+                            "KOSONG" -> slotCount == 0
+                            else -> true
+                        }
+                        matchFilter &&
                         it.category == PlatformCategory.AI &&
                             (searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true))
                     }
@@ -250,11 +266,53 @@ fun GhostDeckProApp(repo: SlotRepository) {
                     }
                 }
                 1 -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val clipboard = LocalContext.current.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Media Sosial & Backup Data", color = GdGold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1F0D10))
+                                .border(1.dp, Color(0xFF4A1D24), RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Total Slot Tersimpan: ${state.slots.size} • Profil VPN: ${state.vpnProfiles.size}",
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Gunakan backup JSON untuk mengamankan seluruh slot Muse AI, Flow, Suno, dan konfigurasi VPN Anda.",
+                                    color = GdMuted,
+                                    fontSize = 11.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFFB91C1C))
+                                            .clickable {
+                                                val json = repo.exportJson(state)
+                                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("GhostDeckBackup", json))
+                                                Toast.makeText(context, "Backup JSON disalin ke clipboard!", Toast.LENGTH_SHORT).show()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text("Salin Backup JSON", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                         Text(
-                            "Tab Media Sosial siap ditambahkan platform favorit Anda.",
+                            "Daftar platform Media Sosial siap diperluas pada pembaruan berikutnya.",
                             color = GdMuted,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -406,6 +464,68 @@ fun SlotBrowserScreen(
     var showMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(GdBlack)) {
+        // Inovasi 1 & 2: IP/Leak Guard Banner + 1-Tap Fresh Identity
+        val isRawWg = activeVpn?.configText?.contains("[Interface]", ignoreCase = true) == true
+        val modeLabel = when {
+            activeVpn == null -> "DIRECT"
+            isRawWg -> "WG .CONF"
+            activeVpn.configText.isNotBlank() -> "PROXY"
+            else -> "DIRECT"
+        }
+        val webrtcLabel = if (activeVpn?.blockWebRtc == true) "WebRTC OFF" else "WebRTC ON"
+        val countryLabel = activeVpn?.country?.ifBlank { "Auto" } ?: "Lokal"
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isRawWg || activeVpn == null) Color(0xFF2B0E12) else Color(0xFF0D2118))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "$modeLabel • $countryLabel • $webrtcLabel",
+                    color = if (isRawWg) Color(0xFFFBBF24) else Color(0xFFE2E8F0),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isRawWg) {
+                    Text(
+                        "Perlu WireGuard Android aktif / proxy SOCKS5 lokal",
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 9.sp
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E293B))
+                        .border(1.dp, Color(0xFF475569), RoundedCornerShape(8.dp))
+                        .clickable { webViewRef?.loadUrl("https://api.ipify.org") }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Cek IP", color = Color(0xFFF8FAFC), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF7F1D1D))
+                        .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(8.dp))
+                        .clickable {
+                            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            android.webkit.CookieManager.getInstance().flush()
+                            webViewRef?.clearCache(true)
+                            onRandomizeUa()
+                            webViewRef?.reload()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Segarkan ID", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -562,18 +682,38 @@ fun VpnSettingsDialog(
         }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF061B24),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Koneksi", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("VPN & PROXY", color = Color(0xFF26A69A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        text = {
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0xFF061B24)
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Koneksi", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("VPN & PROXY", color = Color(0xFF26A69A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("TUTUP", color = Color(0xFF8FB4BE), fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Segmented Pill Toggle VPN 1 | VPN 2
@@ -617,7 +757,7 @@ fun VpnSettingsDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 210.dp),
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(locationList) { item ->
@@ -968,10 +1108,17 @@ fun VpnSettingsDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                onSaveProfile(
-                    current.copy(
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+
+                    TextButton(onClick = {
+                        onSaveProfile(
+                            current.copy(
                         country = country,
                         timezone = timezone,
                         language = language,
@@ -986,15 +1133,9 @@ fun VpnSettingsDialog(
                 )
                 onDismiss()
             }) { Text("SIMPAN", color = Color(0xFF5EEAD4), fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("TUTUP", color = Color(0xFF8FB4BE), fontWeight = FontWeight.Bold)
             }
-        }
-    )
+    }
 }
-
 
 fun buildVpnBadgeSummary(profile: com.ghostworker.ghostdeckpro.model.VpnProfile): String {
     val webrtc = if (profile.blockWebRtc) "WebRTC OFF" else "WebRTC ON"
