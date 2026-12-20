@@ -1110,7 +1110,7 @@ fun VpnSettingsDialog(
                     }
                 }
             }
-        },
+        }
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
