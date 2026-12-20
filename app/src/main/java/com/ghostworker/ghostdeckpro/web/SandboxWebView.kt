@@ -45,8 +45,24 @@ fun createConfiguredWebView(
     activeVpn: VpnProfile?,
     onPageFinished: (String?) -> Unit
 ): WebView {
-    val tz = activeVpn?.timezone ?: "Asia/Tokyo"
-    val lang = activeVpn?.language ?: "ja-JP"
+    val rawProxy = activeVpn?.configText?.trim().orEmpty()
+    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+        val proxyController = androidx.webkit.ProxyController.getInstance()
+        val executor = java.util.concurrent.Executor { it.run() }
+        if (activeVpn != null && (rawProxy.startsWith("http://") || rawProxy.startsWith("https://") || rawProxy.startsWith("socks5://") || rawProxy.matches(Regex("^[a-zA-Z0-9.-]+:\\d+$")))) {
+            val proxyRule = if (rawProxy.contains("://")) rawProxy else "http://$rawProxy"
+            val proxyConfig = androidx.webkit.ProxyConfig.Builder()
+                .addProxyRule(proxyRule)
+                .addDirect()
+                .build()
+            proxyController.setProxyOverride(proxyConfig, executor) {}
+        } else {
+            proxyController.clearProxyOverride(executor) {}
+        }
+    }
+
+    val tz = activeVpn?.timezone?.takeIf { it.isNotBlank() } ?: java.util.TimeZone.getDefault().id
+    val lang = activeVpn?.language?.takeIf { it.isNotBlank() } ?: java.util.Locale.getDefault().toLanguageTag()
 
     return WebView(context).apply {
         settings.apply {
@@ -67,28 +83,130 @@ fun createConfiguredWebView(
 
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
+            override fun onReceivedError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    val code = error?.errorCode ?: -1
+                    val desc = error?.description?.toString() ?: "Unknown error"
+                    val failedUrl = request.url?.toString() ?: ""
+                    val html = """
+                        <html><body style='background:#121212;color:#fff;font-family:sans-serif;padding:24px;text-align:center;'>
+                        <h3 style='color:#ffd700;'>Gagal Memuat Halaman</h3>
+                        <p style='color:#ccc;'>Kode: $code — $desc</p>
+                        <p style='color:#888;font-size:12px;word-break:break-all;'>$failedUrl</p>
+                        <button onclick="location.reload()" style='background:#b71c1c;color:#ffd700;border:none;padding:10px 20px;border-radius:8px;margin-top:12px;'>Muat Ulang</button>
+                        </body></html>
+                    """.trimIndent()
+                    view?.loadDataWithBaseURL(failedUrl.ifBlank { null }, html, "text/html", "UTF-8", null)
+                }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: android.webkit.RenderProcessGoneDetail?
+            ): Boolean {
+                val crashed = detail?.didCrash() == true
+                val html = """
+                    <html><body style='background:#121212;color:#fff;font-family:sans-serif;padding:24px;text-align:center;'>
+                    <h3 style='color:#ffd700;'>WebView Terhenti</h3>
+                    <p style='color:#ccc;'>Status: ${if (crashed) "Proses crash" else "Dimatikan sistem (OOM)"}</p>
+                    <button onclick="location.reload()" style='background:#b71c1c;color:#ffd700;border:none;padding:10px 20px;border-radius:8px;margin-top:12px;'>Muat Ulang</button>
+                    </body></html>
+                """.trimIndent()
+                view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                return true
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                val spoofingJs = """
-                    (function() {
-                      try {
-                        Object.defineProperty(navigator, 'language', { get: () => '$lang' });
-                        Object.defineProperty(navigator, 'languages', { get: () => ['$lang', 'en-US', 'en'] });
-                        const origDTF = Intl.DateTimeFormat;
-                        Intl.DateTimeFormat = function(...args) {
-                          const opts = Object.assign({}, args[1] || {}, { timeZone: '$tz' });
-                          return new origDTF(args[0] || '$lang', opts);
-                        };
-                        Intl.DateTimeFormat.prototype = origDTF.prototype;
-                      } catch (e) {}
-                    })();
-                """.trimIndent()
-                view?.evaluateJavascript(spoofingJs, null)
+                val spoofingJs = buildString {
+                    append("(function() { try { ")
+                    if (activeVpn?.autoMatchLocale == true) {
+                        append("Object.defineProperty(navigator, 'language', { get: () => '$lang' }); ")
+                        append("Object.defineProperty(navigator, 'languages', { get: () => ['$lang', 'en-US', 'en'] }); ")
+                        append("const origDTF = Intl.DateTimeFormat; ")
+                        append("Intl.DateTimeFormat = function(...args) { ")
+                        append("const opts = Object.assign({}, args[1] || {}, { timeZone: '$tz' }); ")
+                        append("return new origDTF(args[0] || '$lang', opts); }; ")
+                        append("Intl.DateTimeFormat.prototype = origDTF.prototype; ")
+                    }
+                    if (activeVpn?.blockWebRtc == true) {
+                        append("window.RTCPeerConnection = undefined; ")
+                        append("window.webkitRTCPeerConnection = undefined; ")
+                        append("window.mozRTCPeerConnection = undefined; ")
+                        append("if (navigator.mediaDevices) { navigator.mediaDevices.getUserMedia = undefined; } ")
+                    }
+                    append("} catch (e) {} })();")
+                }
+                if (activeVpn != null) { view?.evaluateJavascript(spoofingJs, null) }
                 onPageFinished(url)
             }
         }
 
+        if (activeVpn?.autoClearOnSwitch == true) {
+            try {
+                clearCache(true)
+                clearFormData()
+            } catch (_: Exception) {}
+        }
+
+        if (activeVpn != null && activeVpn.autoMatchLocale) {
         val headers = mapOf("Accept-Language" to "$lang,en-US;q=0.9,en;q=0.8")
-        loadUrl(targetUrl, headers)
+            loadUrl(targetUrl, headers)
+        } else {
+            loadUrl(targetUrl)
+        }
+    }
+}
+
+
+fun parseProxyEndpoint(configText: String): Pair<String, String>? {
+    val trimmed = configText.trim()
+    val match = Regex("^(?:(https?|socks5)://)?([a-zA-Z0-9.-]+):(\\d{2,5})").find(trimmed)
+    return if (match != null) {
+        val scheme = match.groupValues[1].ifBlank { "http" }.lowercase()
+        val hostPort = "${match.groupValues[2]}:${match.groupValues[3]}"
+        scheme to hostPort
+    } else null
+}
+
+
+fun applyProxyIfSupported(configText: String): String {
+    val parsed = parseProxyEndpoint(configText) ?: return "DIRECT"
+    val (scheme, hostPort) = parsed
+    return try {
+        val pcClass = Class.forName("androidx.webkit.ProxyController")
+        val pcInstance = pcClass.getMethod("getInstance").invoke(null)
+        val cfgBuilderClass = Class.forName("androidx.webkit.ProxyConfig\$Builder")
+        val builder = cfgBuilderClass.getDeclaredConstructor().newInstance()
+        val addRule = cfgBuilderClass.getMethod("addProxyRule", String::class.java)
+        addRule.invoke(builder, "$scheme://$hostPort")
+        val proxyConfig = cfgBuilderClass.getMethod("build").invoke(builder)
+        val executor = java.util.concurrent.Executor { r -> r.run() }
+        val setOverride = pcClass.getMethod(
+            "setProxyOverride",
+            Class.forName("androidx.webkit.ProxyConfig"),
+            java.util.concurrent.Executor::class.java,
+            Runnable::class.java
+        )
+        setOverride.invoke(pcInstance, proxyConfig, executor, Runnable {})
+        "PROXY:$scheme://$hostPort"
+    } catch (_: Exception) {
+        "PARSED:$scheme://$hostPort"
+    }
+}
+
+
+fun resolveEffectiveDns(customDns: String): String {
+    val trimmed = customDns.trim()
+    return when {
+        trimmed.isEmpty() -> "SYSTEM"
+        trimmed.startsWith("https://", ignoreCase = true) -> "DOH:$trimmed"
+        Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(trimmed) -> "DNS:$trimmed"
+        else -> "SYSTEM"
     }
 }

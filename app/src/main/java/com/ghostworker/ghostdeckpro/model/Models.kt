@@ -4,6 +4,15 @@ enum class PlatformCategory {
     AI, SOCIAL, ACCOUNT
 }
 
+data class VpnPresetCountry(
+    val code: String,
+    val flag: String,
+    val country: String,
+    val timezone: String,
+    val language: String,
+    val defaultDns: String = "1.1.1.1"
+)
+
 data class VpnProfile(
     val id: String,
     val name: String,
@@ -14,8 +23,30 @@ data class VpnProfile(
     val configText: String = "",
     val proxyHost: String = "",
     val proxyPort: Int = 1080,
-    val isActive: Boolean = false
+    val isActive: Boolean = false,
+    val mode: String = "AUTO", // "AUTO" atau "MANUAL"
+    val customDns: String = "",
+    val autoMatchLocale: Boolean = true,
+    val blockWebRtc: Boolean = true,
+    val autoClearOnSwitch: Boolean = false
 )
+
+object VpnPresets {
+    val countries = listOf(
+        VpnPresetCountry("US", "🇺🇸", "United States", "America/Los_Angeles", "en-US"),
+        VpnPresetCountry("CA", "🇨🇦", "Canada", "America/Toronto", "en-CA"),
+        VpnPresetCountry("MX", "🇲🇽", "Mexico", "America/Mexico_City", "es-MX"),
+        VpnPresetCountry("AU", "🇦🇺", "Australia", "Australia/Sydney", "en-AU"),
+        VpnPresetCountry("JP", "🇯🇵", "Japan", "Asia/Tokyo", "ja-JP"),
+        VpnPresetCountry("SG", "🇸🇬", "Singapore", "Asia/Singapore", "en-SG"),
+        VpnPresetCountry("SA", "🇸🇦", "Saudi Arabia", "Asia/Riyadh", "ar-SA"),
+        VpnPresetCountry("AE", "🇦🇪", "United Arab Emirates", "Asia/Dubai", "ar-AE"),
+        VpnPresetCountry("QA", "🇶🇦", "Qatar", "Asia/Qatar", "ar-QA"),
+        VpnPresetCountry("KW", "🇰🇼", "Kuwait", "Asia/Kuwait", "ar-KW"),
+        VpnPresetCountry("BH", "🇧🇭", "Bahrain", "Asia/Bahrain", "ar-BH"),
+        VpnPresetCountry("OM", "🇴🇲", "Oman", "Asia/Muscat", "ar-OM")
+    )
+}
 
 data class AccountSlot(
     val id: String,

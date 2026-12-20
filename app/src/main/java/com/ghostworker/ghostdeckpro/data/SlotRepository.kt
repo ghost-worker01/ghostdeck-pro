@@ -1,5 +1,8 @@
 package com.ghostworker.ghostdeckpro.data
 
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+
 import android.content.Context
 import com.ghostworker.ghostdeckpro.model.AccountSlot
 import com.ghostworker.ghostdeckpro.model.AppStateData
@@ -49,17 +52,33 @@ class SlotRepository(private val context: Context) {
         return state.copy(slots = updated).also { save(it) }
     }
 
+    fun clearWebSession() {
+        try {
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: Exception) {}
+    }
+
     fun updateVpn(state: AppStateData, profile: VpnProfile, setActive: Boolean): AppStateData {
+        val prevActive = state.activeVpnId
         val newState = when (profile.id) {
             "vpn_1" -> state.copy(vpn1 = profile, activeVpnId = if (setActive) "vpn_1" else state.activeVpnId)
             "vpn_2" -> state.copy(vpn2 = profile, activeVpnId = if (setActive) "vpn_2" else state.activeVpnId)
             else -> state
+        }
+        if (setActive && profile.autoClearOnSwitch && prevActive != profile.id) {
+            clearWebSession()
         }
         return newState.also { save(it) }
     }
 
     fun toggleVpn(state: AppStateData): AppStateData {
         val next = if (state.activeVpnId == null) "vpn_1" else null
+        if (next != null && state.vpn1.autoClearOnSwitch) {
+            clearWebSession()
+        }
         return state.copy(activeVpnId = next).also { save(it) }
     }
 

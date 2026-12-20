@@ -63,6 +63,7 @@ fun GhostDeckProApp(repo: SlotRepository) {
         "vpn_2" -> state.vpn2
         else -> null
     }
+    val vpnBadgeText = activeVpn?.let { buildVpnBadgeSummary(it) } ?: "VPN OFF"
 
     if (activeSlot != null) {
         val (platform, slot) = activeSlot!!
@@ -526,55 +527,478 @@ fun VpnSettingsDialog(
     onToggleQuick: () -> Unit,
     onSaveProfile: (VpnProfile, Boolean) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(if (state.activeVpnId == "vpn_2") 1 else 0) }
     val current = if (selectedTab == 0) state.vpn1 else state.vpn2
     var country by remember(selectedTab) { mutableStateOf(current.country) }
     var timezone by remember(selectedTab) { mutableStateOf(current.timezone) }
     var language by remember(selectedTab) { mutableStateOf(current.language) }
     var configText by remember(selectedTab) { mutableStateOf(current.configText) }
+    var showConfigInput by remember { mutableStateOf(false) }
+    var vpnMode by remember(selectedTab) { mutableStateOf(current.mode) }
+    var customDns by remember(selectedTab) { mutableStateOf(current.customDns) }
+    var autoMatchLocale by remember(selectedTab) { mutableStateOf(current.autoMatchLocale) }
+    var blockWebRtc by remember(selectedTab) { mutableStateOf(current.blockWebRtc) }
+    var autoClearOnSwitch by remember(selectedTab) { mutableStateOf(current.autoClearOnSwitch) }
+
+    val isCurrentActive = state.activeVpnId == current.id
+
+    // Quadruple: Flag, Country Name, Timezone, Language
+    val locationList = com.ghostworker.ghostdeckpro.model.VpnPresets.countries.map { listOf(it.flag, it.country, it.timezone, it.language) }
+
+    val confPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                    configText = reader.readText()
+                    showConfigInput = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = GdSurface,
-        title = { Text("Koneksi VPN & Proxy", color = GdGold, fontWeight = FontWeight.Bold) },
+        containerColor = Color(0xFF061B24),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Koneksi", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("VPN & PROXY", color = Color(0xFF26A69A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Koneksi berlaku untuk semua slot WebView di GhostDeck Pro.",
-                    color = GdMuted,
-                    fontSize = 12.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("VPN 1") })
-                    FilterChip(selected = selectedTab == 1, onClick = { selectedTab = 1 }, label = { Text("VPN 2") })
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Segmented Pill Toggle VPN 1 | VPN 2
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF0D2B36))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(0 to "VPN 1", 1 to "VPN 2").forEach { (idx, label) ->
+                        val selected = selectedTab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) Color(0xFF1F7A8C) else Color.Transparent)
+                                .clickable { selectedTab = idx }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else Color(0xFF8FB4BE),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
-                OutlinedTextField(value = country, onValueChange = { country = it }, label = { Text("Negara") })
-                OutlinedTextField(value = timezone, onValueChange = { timezone = it }, label = { Text("Timezone (contoh: Asia/Tokyo)") })
-                OutlinedTextField(value = language, onValueChange = { language = it }, label = { Text("Bahasa (contoh: ja-JP)") })
-                OutlinedTextField(
-                    value = configText,
-                    onValueChange = { configText = it },
-                    label = { Text("Konfigurasi WireGuard (.conf) / Proxy") },
-                    maxLines = 3
+
+                Text(
+                    "PILIH LOKASI",
+                    color = Color(0xFF8FB4BE),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
                 )
+
+                // Scrollable list lokasi dengan bendera + tanda centang
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 210.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(locationList) { item ->
+                        val flag = item[0]
+                        val cName = item[1]
+                        val cTz = item[2]
+                        val cLang = item[3]
+                        val isSelected = country.equals(cName, ignoreCase = true)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) Color(0xFF0E4452) else Color(0xFF0A2430))
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.dp,
+                                    color = if (isSelected) Color(0xFF38BDF8) else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    country = cName
+                                    timezone = cTz
+                                    language = cLang
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(flag, fontSize = 18.sp)
+                            Text(
+                                text = if (isSelected) "✓ $cName" else cName,
+                                color = if (isSelected) Color(0xFF67E8F9) else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = cLang,
+                                color = Color(0xFF7EA2AD),
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+
+                // Panel Power Button bulat besar
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF08222E))
+                        .padding(vertical = 12.dp, horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(if (isCurrentActive) Color(0xFF0D9488) else Color(0xFF0B3544))
+                            .border(
+                                2.dp,
+                                if (isCurrentActive) Color(0xFF5EEAD4) else Color(0xFF38BDF8),
+                                CircleShape
+                            )
+                            .clickable {
+                                if (isCurrentActive) {
+                                    onToggleQuick()
+                                } else {
+                                    onSaveProfile(
+                                        current.copy(
+                                            country = country,
+                                            timezone = timezone,
+                                            language = language,
+                                            configText = configText
+                                        ),
+                                        true
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "⏻",
+                            color = if (isCurrentActive) Color.White else Color(0xFF67E8F9),
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = if (isCurrentActive) "Terhubung • $country" else "Belum terhubung",
+                        color = if (isCurrentActive) Color(0xFF5EEAD4) else Color(0xFFB0CAD1),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Koneksi berlaku untuk semua slot WebView di GhostDeck Pro.",
+                        color = Color(0xFF7EA2AD),
+                        fontSize = 10.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF0E3D4A))
+                                .border(1.dp, Color(0xFF26A69A), RoundedCornerShape(50))
+                                .clickable { showConfigInput = !showConfigInput }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (showConfigInput) "TUTUP PROXY / .CONF" else "GHOSTDECK VPN • ATUR PROXY",
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Toggle Mode AUTO | MANUAL
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF061B24))
+                        .border(1.dp, Color(0xFF1F7A8C), RoundedCornerShape(10.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("AUTO" to "AUTO (Preset)", "MANUAL" to "MANUAL (Penuh)").forEach { (key, label) ->
+                        val active = vpnMode == key
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0xFF1F7A8C) else Color.Transparent)
+                                .clickable {
+                                    vpnMode = key
+                                    if (key == "MANUAL") showConfigInput = true
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) Color.White else Color(0xFF8FB4BE),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Sakelar Auto-Match, WebRTC & Auto-Clear
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF08222E))
+                        .border(1.dp, Color(0xFF164E63), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Auto-Match Timezone & Bahasa", color = Color(0xFFE0F2FE), fontSize = 11.sp)
+                        Switch(checked = autoMatchLocale, onCheckedChange = { autoMatchLocale = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Blokir Kebocoran WebRTC", color = Color(0xFFE0F2FE), fontSize = 11.sp)
+                        Switch(checked = blockWebRtc, onCheckedChange = { blockWebRtc = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Auto-Clear Sesi saat Ganti VPN", color = Color(0xFFE0F2FE), fontSize = 11.sp)
+                        Switch(checked = autoClearOnSwitch, onCheckedChange = { autoClearOnSwitch = it })
+                    }
+                    // Tombol Cepat Cek IP & Leak Test
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0E3D4A))
+                                .border(1.dp, Color(0xFF26A69A), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://whoer.net")
+                                    )
+                                    context.startActivity(intent)
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "CEK IP & LEAK (WHOER)",
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0E3D4A))
+                                .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://browserleaks.com/webrtc")
+                                    )
+                                    context.startActivity(intent)
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "TES WEBRTC",
+                                color = Color(0xFF7DD3FC),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    val confPickerLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            try {
+                                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                if (!text.isNullOrBlank()) {
+                                    configText = text.trim()
+                                    vpnMode = "MANUAL"
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1E293B))
+                            .border(1.dp, Color(0xFF64748B), RoundedCornerShape(8.dp))
+                            .clickable {
+                                confPickerLauncher.launch(arrayOf("*/*"))
+                            }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "IMPOR FILE .CONF (WIREGUARD)",
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Indikator Validasi Format configText
+                    val trimmedCfg = configText.trim()
+                    val isValidManualConfig = trimmedCfg.isEmpty() ||
+                        trimmedCfg.contains("[Interface]", ignoreCase = true) ||
+                        trimmedCfg.contains("[Peer]", ignoreCase = true) ||
+                        trimmedCfg.startsWith("http://", true) ||
+                        trimmedCfg.startsWith("https://", true) ||
+                        trimmedCfg.startsWith("socks5://", true) ||
+                        Regex("^\d+\.\d+\.\d+\.\d+:\d+").containsMatchIn(trimmedCfg)
+                    val (cfgLabel, cfgColor) = when {
+                        trimmedCfg.isEmpty() -> "Status config: Kosong (opsional di Mode AUTO)" to Color(0xFF94A3B8)
+                        trimmedCfg.contains("[Interface]", ignoreCase = true) || trimmedCfg.contains("[Peer]", ignoreCase = true) ->
+                            "Terdeteksi: WireGuard .conf" to Color(0xFF4ADE80)
+                        trimmedCfg.startsWith("http://", true) || trimmedCfg.startsWith("https://", true) ||
+                            trimmedCfg.startsWith("socks5://", true) || Regex("^\d+\.\d+\.\d+\.\d+:\d+").containsMatchIn(trimmedCfg) ->
+                            "Terdeteksi: Proxy HTTP/SOCKS5" to Color(0xFF38BDF8)
+                        else -> "Format belum dikenali (cek kembali)" to Color(0xFFFBBF24)
+                    }
+                    Text(
+                        text = cfgLabel,
+                        color = cfgColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+
+                    if (vpnMode == "MANUAL") {
+                        OutlinedTextField(
+                            value = customDns,
+                            onValueChange = { customDns = it },
+                            label = { Text("Custom DNS / DoH (opsional)", fontSize = 11.sp) },
+                            placeholder = { Text("1.1.1.1 atau https://dns.google/dns-query", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val trimmedDns = customDns.trim()
+                        val (dnsStatus, dnsColor) = when {
+                            trimmedDns.isEmpty() -> "DNS: Default sistem" to Color(0xFF94A3B8)
+                            trimmedDns.startsWith("https://", ignoreCase = true) -> "Terdeteksi: DoH URL" to Color(0xFF4ADE80)
+                            Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(trimmedDns) -> "Terdeteksi: IPv4 DNS" to Color(0xFF38BDF8)
+                            else -> "Format DNS belum valid" to Color(0xFFFBBF24)
+                        }
+                        Text(
+                            text = dnsStatus,
+                            color = dnsColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (showConfigInput) {
+                    OutlinedTextField(
+                        value = configText,
+                        onValueChange = { configText = it },
+                        label = { Text("Proxy (http/socks5://ip:port) atau .conf") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = { confPicker.launch(arrayOf("*/*")) }
+                    ) {
+                        Text("Import file .conf WireGuard", color = GdGold, fontSize = 12.sp)
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = GdCrimson),
-                onClick = {
-                    onSaveProfile(
-                        current.copy(country = country, timezone = timezone, language = language, configText = configText),
-                        true
-                    )
-                }
-            ) { Text("Simpan & Aktifkan", color = GdGold) }
+            TextButton(onClick = {
+                onSaveProfile(
+                    current.copy(
+                        country = country,
+                        timezone = timezone,
+                        language = language,
+                        configText = configText,
+                        mode = vpnMode,
+                        customDns = customDns,
+                        autoMatchLocale = autoMatchLocale,
+                        blockWebRtc = blockWebRtc,
+                        autoClearOnSwitch = autoClearOnSwitch
+                    ),
+                    isCurrentActive
+                )
+                onDismiss()
+            }) { Text("SIMPAN", color = Color(0xFF5EEAD4), fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(onClick = {
-                onToggleQuick()
-                onDismiss()
-            }) { Text(if (state.activeVpnId != null) "Matikan VPN" else "Tutup", color = GdMuted) }
+            TextButton(onClick = onDismiss) {
+                Text("TUTUP", color = Color(0xFF8FB4BE), fontWeight = FontWeight.Bold)
+            }
         }
     )
+}
+
+
+fun buildVpnBadgeSummary(profile: com.ghostworker.ghostdeckpro.model.VpnProfile): String {
+    val webrtc = if (profile.blockWebRtc) "WebRTC OFF" else "WebRTC ON"
+    val dns = if (profile.customDns.isNotBlank()) "DNS Custom" else "DNS Auto"
+    val code = com.ghostworker.ghostdeckpro.model.VpnPresets.countries
+        .firstOrNull { it.country.equals(profile.country, ignoreCase = true) }?.code
+        ?: profile.country.take(2).uppercase()
+    return "${profile.mode} • $code • $webrtc • $dns"
 }
