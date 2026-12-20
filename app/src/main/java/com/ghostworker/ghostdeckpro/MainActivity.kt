@@ -1,4 +1,6 @@
 package com.ghostworker.ghostdeckpro
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 
 import android.os.Bundle
 import android.webkit.WebView
@@ -904,13 +906,13 @@ fun VpnSettingsDialog(
                         trimmedCfg.startsWith("http://", true) ||
                         trimmedCfg.startsWith("https://", true) ||
                         trimmedCfg.startsWith("socks5://", true) ||
-                        Regex("^\d+\.\d+\.\d+\.\d+:\d+").containsMatchIn(trimmedCfg)
+                        Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+").containsMatchIn(trimmedCfg)
                     val (cfgLabel, cfgColor) = when {
                         trimmedCfg.isEmpty() -> "Status config: Kosong (opsional di Mode AUTO)" to Color(0xFF94A3B8)
                         trimmedCfg.contains("[Interface]", ignoreCase = true) || trimmedCfg.contains("[Peer]", ignoreCase = true) ->
                             "Terdeteksi: WireGuard .conf" to Color(0xFF4ADE80)
                         trimmedCfg.startsWith("http://", true) || trimmedCfg.startsWith("https://", true) ||
-                            trimmedCfg.startsWith("socks5://", true) || Regex("^\d+\.\d+\.\d+\.\d+:\d+").containsMatchIn(trimmedCfg) ->
+                            trimmedCfg.startsWith("socks5://", true) || Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+").containsMatchIn(trimmedCfg) ->
                             "Terdeteksi: Proxy HTTP/SOCKS5" to Color(0xFF38BDF8)
                         else -> "Format belum dikenali (cek kembali)" to Color(0xFFFBBF24)
                     }
