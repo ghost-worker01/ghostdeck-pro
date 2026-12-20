@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +61,7 @@ fun GhostDeckProApp(repo: SlotRepository) {
     var state by remember { mutableStateOf(repo.load()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    var homeFilter by remember { mutableStateOf("SEMUA") }
     var expandedPlatformId by remember { mutableStateOf<String?>(null) }
 
     var activeSlot by remember { mutableStateOf<Pair<PlatformItem, AccountSlot>?>(null) }
@@ -282,7 +285,7 @@ fun GhostDeckProApp(repo: SlotRepository) {
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    "Total Slot Tersimpan: ${state.slots.size} • Profil VPN: ${state.vpnProfiles.size}",
+                                    "Total Slot Tersimpan: ${state.slots.size} • VPN Aktif: ${if (state.activeVpnId != null) state.activeVpnId else "OFF"} (2 Profil)",
                                     color = Color(0xFFE2E8F0),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
