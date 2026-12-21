@@ -629,6 +629,7 @@ fun SlotBrowserScreen(
                         onClick = {
                             showMenu = false
                             onRandomizeUa()
+                            val nextProxy = AutoProxyStore.proxies.getOrNull(AutoProxyStore.index) ?: return@DropdownMenuItem
                             val tag = if (AutoProxyStore.isCountryMatch) AutoProxyStore.country else "GLOBAL"
                                             android.widget.Toast.makeText(context, "IP ${AutoProxyStore.index + 1}/${AutoProxyStore.proxies.size} ($tag): $nextProxy", android.widget.Toast.LENGTH_SHORT).show()
                                             AutoProxyStore.save(context, activeVpn?.id ?: "default")
