@@ -76,9 +76,14 @@ fun GhostDeckProApp(repo: SlotRepository) {
         "vpn_2" -> state.vpn2
         else -> null
     }
-    LaunchedEffect(activeSlot?.id) {
+    LaunchedEffect(activeSlot) {
         if (activeSlot != null) {
-            clearWebSession()
+            try {
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+                android.webkit.WebStorage.getInstance().deleteAllData()
+            } catch (_: Exception) {}
         }
     }
     LaunchedEffect(activeVpn?.id) {
