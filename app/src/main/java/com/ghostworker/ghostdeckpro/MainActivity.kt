@@ -1,4 +1,8 @@
 package com.ghostworker.ghostdeckpro
+
+import com.ghostworker.ghostdeckpro.web.AutoProxyFetcher
+import com.ghostworker.ghostdeckpro.web.AutoProxyStore
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +76,7 @@ fun GhostDeckProApp(repo: SlotRepository) {
         "vpn_2" -> state.vpn2
         else -> null
     }
+    LaunchedEffect(activeVpn?.id) { AutoProxyStore.load(context, activeVpn?.id ?: "default") }
     val vpnBadgeText = activeVpn?.let { buildVpnBadgeSummary(it) } ?: "VPN OFF"
 
     if (activeSlot != null) {
@@ -91,6 +96,11 @@ fun GhostDeckProApp(repo: SlotRepository) {
                 state = repo.deleteSlot(state, slot.id)
                 activeSlot = null
                 Toast.makeText(context, "Slot ${slot.label} dihapus", Toast.LENGTH_SHORT).show()
+            },
+            onUpdateActiveProxy = { newProxy ->
+                val target = activeVpn ?: return@SlotBrowserScreen
+                val updated = target.copy(configText = newProxy)
+                state = repo.updateVpn(state, updated, setActive = true)
             }
         )
         return
@@ -460,7 +470,8 @@ fun SlotBrowserScreen(
     activeVpn: VpnProfile?,
     onBack: () -> Unit,
     onRandomizeUa: () -> Unit,
-    onDeleteSlot: () -> Unit
+    onDeleteSlot: () -> Unit,
+    onUpdateActiveProxy: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -521,11 +532,52 @@ fun SlotBrowserScreen(
                             android.webkit.CookieManager.getInstance().flush()
                             webViewRef?.clearCache(true)
                             onRandomizeUa()
-                            webViewRef?.reload()
+                            webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text("Segarkan ID", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                if (AutoProxyStore.proxies.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1D4ED8))
+                            .clickable {
+                                val nextProxy = AutoProxyStore.next()
+                                if (nextProxy != null && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                                    val pc = androidx.webkit.ProxyController.getInstance()
+                                    val cfg = androidx.webkit.ProxyConfig.Builder()
+                                        .addProxyRule(nextProxy)
+                                        .addDirect()
+                                        .build()
+                                    pc.setProxyOverride(cfg, java.util.concurrent.Executor { it.run() }) {
+                                        webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
+                                            webViewRef?.clearCache(true)
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Ganti IP ${if (AutoProxyStore.isCountryMatch) AutoProxyFetcher.toCountryCode(AutoProxyStore.country) else "GLB"} (${AutoProxyStore.index + 1}/${AutoProxyStore.proxies.size})", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF475569))
+                                .clickable {
+                                    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                                        androidx.webkit.ProxyController.getInstance().clearProxyOverride(java.util.concurrent.Executor { it.run() }) {
+                                            onUpdateActiveProxy("")
+                                            android.widget.Toast.makeText(context, "Proxy dilepas (Direct)", android.widget.Toast.LENGTH_SHORT).show()
+                                            webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("Direct", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -547,7 +599,7 @@ fun SlotBrowserScreen(
                     fontSize = 10.sp
                 )
             }
-            IconButton(onClick = { webViewRef?.reload() }) {
+            IconButton(onClick = { webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() } }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = GdGold)
             }
             Box {
@@ -577,7 +629,11 @@ fun SlotBrowserScreen(
                         onClick = {
                             showMenu = false
                             onRandomizeUa()
-                            webViewRef?.reload()
+                            val tag = if (AutoProxyStore.isCountryMatch) AutoProxyStore.country else "GLOBAL"
+                                            android.widget.Toast.makeText(context, "IP ${AutoProxyStore.index + 1}/${AutoProxyStore.proxies.size} ($tag): $nextProxy", android.widget.Toast.LENGTH_SHORT).show()
+                                            AutoProxyStore.save(context, activeVpn?.id ?: "default")
+                                            onUpdateActiveProxy(nextProxy)
+                                            webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
                         }
                     )
                     DropdownMenuItem(
@@ -659,6 +715,16 @@ fun VpnSettingsDialog(
     var timezone by remember(selectedTab) { mutableStateOf(current.timezone) }
     var language by remember(selectedTab) { mutableStateOf(current.language) }
     var configText by remember(selectedTab) { mutableStateOf(current.configText) }
+    val autoScope = rememberCoroutineScope()
+    var autoProxyList by remember(selectedTab) { mutableStateOf(AutoProxyStore.proxies) }
+    var autoProxyIndex by remember(selectedTab) { mutableStateOf(AutoProxyStore.index) }
+    LaunchedEffect(current.id) {
+        AutoProxyStore.load(context, current.id)
+        autoProxyList = AutoProxyStore.proxies
+        autoProxyIndex = if (AutoProxyStore.proxies.isEmpty()) 0 else AutoProxyStore.index.coerceIn(0, AutoProxyStore.proxies.lastIndex)
+    }
+    var autoProxyStatus by remember(selectedTab) { mutableStateOf("") }
+    var autoFetching by remember(selectedTab) { mutableStateOf(false) }
     var showConfigInput by remember { mutableStateOf(false) }
     var vpnMode by remember(selectedTab) { mutableStateOf(current.mode) }
     var customDns by remember(selectedTab) { mutableStateOf(current.customDns) }
@@ -782,6 +848,13 @@ fun VpnSettingsDialog(
                                 )
                                 .clickable {
                                     country = cName
+                                AutoProxyStore.clear(context, current.id)
+                                autoProxyList = emptyList()
+                                autoProxyIndex = 0
+                                autoProxyStatus = "" 
+                                autoProxyList = emptyList()
+                                autoProxyIndex = 0
+                                autoProxyStatus = "" 
                                     timezone = cTz
                                     language = cLang
                                 }
@@ -901,6 +974,8 @@ fun VpnSettingsDialog(
                                 .background(if (active) Color(0xFF1F7A8C) else Color.Transparent)
                                 .clickable {
                                     vpnMode = key
+                                    AutoProxyStore.lastVpnMode = key
+                                    AutoProxyStore.save(context, current.id)
                                     if (key == "MANUAL") showConfigInput = true
                                 }
                                 .padding(vertical = 6.dp),
@@ -911,6 +986,83 @@ fun VpnSettingsDialog(
                                 color = if (active) Color.White else Color(0xFF8FB4BE),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (vpnMode == "AUTO") {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (autoFetching) Color(0xFF1E293B) else Color(0xFF0E3D4A))
+                                    .border(1.dp, Color(0xFF1F7A8C), RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !autoFetching) {
+                                        autoFetching = true
+                                        autoProxyStatus = "Mengambil proxy $country..."
+                                        autoScope.launch {
+                                            val res = AutoProxyFetcher.fetchForCountry(country)
+                                            autoFetching = false
+                                            if (res.proxies.isNotEmpty()) {
+                                                autoProxyList = res.proxies
+                                                autoProxyIndex = 0
+                                                configText = res.proxies[0]
+                                                autoProxyStatus = if (res.isCountryMatch) {
+                                                    "OK • ${res.source} • 1/${res.proxies.size}: ${res.proxies[0]}"
+                                                } else {
+                                                    "FALLBACK GLOBAL • ${res.source} • 1/${res.proxies.size}: ${res.proxies[0]}"
+                                                }
+                                            } else {
+                                                autoProxyList = emptyList()
+                                                autoProxyStatus = "Gagal: ${res.error ?: "tidak ada proxy"}"
+                                            }
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (autoFetching) "Mencari..." else "Ambil Proxy ($country)",
+                                    color = Color(0xFFE0F2FE),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (autoProxyList.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1D4ED8))
+                                        .clickable {
+                                            val nextProxy = AutoProxyStore.next() ?: return@clickable
+                                            val nextIdx = AutoProxyStore.index
+                                            autoProxyIndex = nextIdx
+                                            configText = nextProxy
+                                            autoProxyStatus = "Ganti IP • ${nextIdx + 1}/${autoProxyList.size}: $nextProxy"
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Ganti IP",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        if (autoProxyStatus.isNotBlank()) {
+                            Text(
+                                text = autoProxyStatus,
+                                color = if (autoProxyStatus.startsWith("Gagal")) Color(0xFFF87171) else Color(0xFF34D399),
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(top = 4.dp)
                             )
                         }
                     }
@@ -1016,6 +1168,11 @@ fun VpnSettingsDialog(
                                 if (!text.isNullOrBlank()) {
                                     configText = text.trim()
                                     vpnMode = "MANUAL"
+                                    AutoProxyStore.lastVpnMode = "MANUAL"
+                                    AutoProxyStore.clear(context, current.id)
+                                    autoProxyList = emptyList()
+                                    autoProxyIndex = 0
+                                    autoProxyStatus = ""
                                 }
                             } catch (_: Exception) {}
                         }

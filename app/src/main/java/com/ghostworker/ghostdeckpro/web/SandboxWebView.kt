@@ -104,6 +104,7 @@ fun createConfiguredWebView(
                         <html><body style='background:#121212;color:#fff;font-family:sans-serif;padding:24px;text-align:center;'>
                         <h3 style='color:#ffd700;'>Gagal Memuat Halaman</h3>
                         <p style='color:#ccc;'>Kode: $code — $desc</p>
+                        ${if (desc.contains("PROXY", ignoreCase = true) || desc.contains("TUNNEL", ignoreCase = true) || desc.contains("TIMED_OUT", ignoreCase = true) || desc.contains("CONNECTION_REFUSED", ignoreCase = true)) "<p style='color:#38bdf8;font-size:13px;'>Proxy gagal/timeout — tekan <b>Ganti IP</b> atau <b>Direct</b> di header atas.</p>" else ""}
                         <p style='color:#888;font-size:12px;word-break:break-all;'>$failedUrl</p>
                         <button onclick="location.reload()" style='background:#b71c1c;color:#ffd700;border:none;padding:10px 20px;border-radius:8px;margin-top:12px;'>Muat Ulang</button>
                         </body></html>
