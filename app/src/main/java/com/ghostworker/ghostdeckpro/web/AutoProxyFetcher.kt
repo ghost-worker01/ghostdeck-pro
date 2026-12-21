@@ -190,9 +190,7 @@ object AutoProxyFetcher {
                 val host = hostPort[0]
                 val port = hostPort[1].toIntOrNull() ?: return@async null
                 try {
-                    Socket().use { socket ->
-                        socket.connect(InetSocketAddress(host, port), timeoutMs)
-                    }
+                    if (!isHttpsTunnelAlive(host, port, timeoutMs)) return@async null
                     proxyUrl
                 } catch (_: Exception) {
                     null

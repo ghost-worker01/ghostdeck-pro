@@ -53,7 +53,6 @@ fun createConfiguredWebView(
             val proxyRule = if (rawProxy.contains("://")) rawProxy else "http://$rawProxy"
             val proxyConfig = androidx.webkit.ProxyConfig.Builder()
                 .addProxyRule(proxyRule)
-                .addDirect()
                 .build()
             proxyController.setProxyOverride(proxyConfig, executor) {}
         } else {
@@ -187,12 +186,29 @@ fun createConfiguredWebView(
             resolveEffectiveDns(activeVpn.customDns)
         }
     }
-    if (activeVpn != null && activeVpn.autoMatchLocale) {
-        val headers = mapOf("Accept-Language" to "$lang,en-US;q=0.9,en;q=0.8")
-            loadUrl(targetUrl, headers)
-        } else {
-            loadUrl(targetUrl)
+    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+        try {
+            androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+        } catch (_: Exception) {}
+    }
+    val doLoadUrl = {
+        if (activeVpn != null && activeVpn.autoMatchLocale) {
+            val headers = mapOf("Accept-Language" to "$lang,en-US;q=0.9,en;q=0.8")
+                loadUrl(targetUrl, headers)
+            } else {
+                loadUrl(targetUrl)
+            }
+    }
+    val savedProxy = AutoProxyStore.proxies.getOrNull(AutoProxyStore.index)
+    if (!savedProxy.isNullOrBlank() && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+        val pc = androidx.webkit.ProxyController.getInstance()
+        val cfg = androidx.webkit.ProxyConfig.Builder().addProxyRule(savedProxy).build()
+        pc.setProxyOverride(cfg, java.util.concurrent.Executor { it.run() }) {
+            doLoadUrl()
         }
+    } else {
+        doLoadUrl()
+    }
     }
 }
 

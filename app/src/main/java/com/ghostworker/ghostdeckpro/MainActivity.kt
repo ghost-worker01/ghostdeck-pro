@@ -76,7 +76,20 @@ fun GhostDeckProApp(repo: SlotRepository) {
         "vpn_2" -> state.vpn2
         else -> null
     }
-    LaunchedEffect(activeVpn?.id) { AutoProxyStore.load(context, activeVpn?.id ?: "default") }
+    LaunchedEffect(activeSlot?.id) {
+        if (activeSlot != null) {
+            clearWebSession()
+        }
+    }
+    LaunchedEffect(activeVpn?.id) {
+        AutoProxyStore.load(context, activeVpn?.id ?: "default")
+        val savedProxy = AutoProxyStore.proxies.getOrNull(AutoProxyStore.index)
+        if (!savedProxy.isNullOrBlank() && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+            val pc = androidx.webkit.ProxyController.getInstance()
+            val cfg = androidx.webkit.ProxyConfig.Builder().addProxyRule(savedProxy).build()
+            pc.setProxyOverride(cfg, java.util.concurrent.Executor { it.run() }) { }
+        }
+    }
     val vpnBadgeText = activeVpn?.let { buildVpnBadgeSummary(it) } ?: "VPN OFF"
 
     if (activeSlot != null) {
@@ -484,7 +497,7 @@ fun SlotBrowserScreen(
             activeVpn == null -> "DIRECT"
             isRawWg -> "WG .CONF"
             activeVpn.configText.isNotBlank() -> "PROXY"
-            else -> "DIRECT"
+            else -> "PROXY"
         }
         val webrtcLabel = if (activeVpn?.blockWebRtc == true) "WebRTC OFF" else "WebRTC ON"
         val countryLabel = activeVpn?.country?.ifBlank { "Auto" } ?: "Lokal"
@@ -549,11 +562,11 @@ fun SlotBrowserScreen(
                                     val pc = androidx.webkit.ProxyController.getInstance()
                                     val cfg = androidx.webkit.ProxyConfig.Builder()
                                         .addProxyRule(nextProxy)
-                                        .addDirect()
-                                        .build()
+                                                                                .build()
                                     pc.setProxyOverride(cfg, java.util.concurrent.Executor { it.run() }) {
+                                        onUpdateActiveProxy(nextProxy)
+                                        webViewRef?.clearCache(true)
                                         webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
-                                            webViewRef?.clearCache(true)
                                     }
                                 }
                             }
@@ -633,8 +646,21 @@ fun SlotBrowserScreen(
                             val tag = if (AutoProxyStore.isCountryMatch) AutoProxyStore.country else "GLOBAL"
                                             android.widget.Toast.makeText(context, "IP ${AutoProxyStore.index + 1}/${AutoProxyStore.proxies.size} ($tag): $nextProxy", android.widget.Toast.LENGTH_SHORT).show()
                                             AutoProxyStore.save(context, activeVpn?.id ?: "default")
-                                            onUpdateActiveProxy(nextProxy)
-                                            webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
+                                            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                                                val pc = androidx.webkit.ProxyController.getInstance()
+                                                val cfg = androidx.webkit.ProxyConfig.Builder()
+                                                    .addProxyRule(nextProxy)
+                                                    .build()
+                                                pc.setProxyOverride(cfg, java.util.concurrent.Executor { it.run() }) {
+                                                    onUpdateActiveProxy(nextProxy)
+                                                    webViewRef?.clearCache(true)
+                                                    webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
+                                                }
+                                            } else {
+                                                onUpdateActiveProxy(nextProxy)
+                                                webViewRef?.clearCache(true)
+                                                webViewRef?.let { wv -> if (wv.url.isNullOrBlank() || wv.url == "about:blank") wv.loadUrl(platform.url) else wv.reload() }
+                                            }
                         }
                     )
                     DropdownMenuItem(
